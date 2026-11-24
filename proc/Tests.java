@@ -2,7 +2,7 @@ import java.io.PrintStream;
 import java.util.*;
 
 /**
- * Модульные тесты расчётного ядра (19 тестов) без внешних библиотек:
+ * Модульные тесты расчётного ядра (36 тестов) без внешних библиотек:
  * java -cp out Tests [каталог samples]. На объектно-ориентированном этапе тесты
  * переносятся на JUnit.
  */
@@ -29,6 +29,13 @@ public final class Tests {
     static void test(String name, Body b) {
         try { b.run(); passed++; System.out.println("  ok    " + name); }
         catch (Throwable t) { failed++; System.out.println("  FAIL  " + name + " : " + t.getMessage()); }
+    }
+
+    static String temp(String text) throws Exception {
+        java.nio.file.Path p = java.nio.file.Files.createTempFile("circuit", ".json");
+        java.nio.file.Files.write(p, text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        p.toFile().deleteOnExit();
+        return p.toString();
     }
 
     static CircuitCore.Element el(CircuitCore.Circuit c, String id) {
@@ -120,6 +127,79 @@ public final class Tests {
         test("formulas_have_substitution", () ->
                 check(CircuitCore.calculateCircuit(load("series_ok")).formulas.contains("R = R₁ + R₂ = 10 + 20 = 30 Ом"),
                         "нет формулы с подстановкой"));
+
+
+        System.out.println("А1 (дополнительные проверки)");
+        test("no_resistor", () -> {
+            CircuitCore.Circuit c = new CircuitCore.Circuit();
+            c.elements.add(new CircuitCore.Element("E1", "source", 6.0, true));
+            c.elements.add(new CircuitCore.Element("K1", "switch", 0, true));
+            setWires(c, "E1.1 K1.0", "K1.1 E1.0");
+            eq(codes(c), Arrays.asList("NO_RESISTOR"));
+        });
+        test("open_circuit", () -> {
+            CircuitCore.Circuit c = new CircuitCore.Circuit();
+            c.elements.add(new CircuitCore.Element("E1", "source", 6.0, true));
+            c.elements.add(new CircuitCore.Element("R1", "resistor", 10.0, true));
+            setWires(c, "E1.1 R1.0", "R1.1 R1.1", "E1.0 E1.0");
+            eq(codes(c), Arrays.asList("OPEN_CIRCUIT"));
+        });
+        test("short_circuit_by_wire", () -> {
+            CircuitCore.Circuit c = new CircuitCore.Circuit();
+            c.elements.add(new CircuitCore.Element("E1", "source", 6.0, true));
+            c.elements.add(new CircuitCore.Element("R1", "resistor", 10.0, true));
+            setWires(c, "E1.1 E1.0", "R1.0 R1.1");
+            eq(codes(c), Arrays.asList("SHORT_CIRCUIT"));
+        });
+        test("element_shorted_by_wire", () -> eq(codes(load("error_element_shorted")), Arrays.asList("ELEMENT_SHORTED")));
+        test("zero_resistance", () -> eq(codes(load("error_zero_resistance")), Arrays.asList("INVALID_VALUE")));
+        test("negative_resistance", () -> eq(codes(load("error_negative_resistance")), Arrays.asList("INVALID_VALUE")));
+        test("unknown_terminal_in_wire", () -> eq(codes(load("error_unknown_terminal")), Arrays.asList("UNKNOWN_TERMINAL")));
+        test("duplicate_id", () -> eq(codes(load("error_duplicate_id")), Arrays.asList("DUPLICATE_ID")));
+        test("unknown_element_type", () -> eq(codes(load("error_unknown_type")), Arrays.asList("UNKNOWN_ELEMENT_TYPE")));
+
+        System.out.println("А3 (разомкнутый ключ, предусловие, формат чисел)");
+        test("open_key_voltmeter_across_key", () -> {
+            CircuitCore.CalcResult r = CircuitCore.calculateCircuit(load("series_key_open"));
+            near(r.iTotal, 0.0); near(r.readings.get("V1"), 6.0); near(r.readings.get("A1"), 0.0);
+        });
+        test("open_key_voltmeter_across_source_and_resistor", () -> {
+            CircuitCore.Circuit c = load("series_key_open");
+            setWires(c, "E1.1 K1.0", "K1.1 A1.0", "A1.1 R1.0", "R1.1 R2.0", "R2.1 E1.0", "V1.0 E1.1", "V1.1 E1.0");
+            near(CircuitCore.calculateCircuit(c).readings.get("V1"), 6.0);
+            setWires(c, "E1.1 K1.0", "K1.1 A1.0", "A1.1 R1.0", "R1.1 R2.0", "R2.1 E1.0", "V1.0 R1.0", "V1.1 R1.1");
+            near(CircuitCore.calculateCircuit(c).readings.get("V1"), 0.0);
+        });
+        test("open_key_in_parallel_branch_keeps_other_branch", () -> {
+            CircuitCore.CalcResult r = CircuitCore.calculateCircuit(load("parallel_branch_open"));
+            near(r.iTotal, 0.6); near(r.rTotal, 10.0);
+            near(r.resistors.get("R1")[1], 0.6); near(r.resistors.get("R2")[1], 0.0);
+            near(r.readings.get("A1"), 0.0); near(r.readings.get("V1"), 0.0);
+        });
+        test("open_key_in_main_line_of_parallel_zeroes_all", () -> {
+            CircuitCore.Circuit c = load("parallel_ok");
+            el(c, "K1").closed = false;
+            CircuitCore.CalcResult r = CircuitCore.calculateCircuit(c);
+            near(r.iTotal, 0.0); near(r.readings.get("A1"), 0.0); near(r.readings.get("V1"), 0.0);
+        });
+        test("calculate_rejects_wrong_assembly", () -> {
+            try { CircuitCore.calculateCircuit(load("error_zero_resistance")); check(false, "нет исключения"); }
+            catch (IllegalArgumentException expected) { /* предусловие проверяется внутри расчёта */ }
+        });
+        test("fmt_keeps_integer_part", () -> {
+            eq(CircuitCore.fmt(12345), "12345"); eq(CircuitCore.fmt(12365), "12365");
+            eq(CircuitCore.fmt(7.5), "7,5"); eq(CircuitCore.fmt(6.6667), "6,67"); eq(CircuitCore.fmt(0.000485), "0,000485");
+        });
+
+        System.out.println("Чтение файлов (CircuitIO, Json)");
+        test("broken_json_has_position", () -> {
+            try { CircuitIO.loadCircuit(temp("{\"elements\": [ {\"id\": \"E1\"")); check(false, "нет исключения"); }
+            catch (IllegalArgumentException e) { check(e.getMessage().contains("позиции"), "нет позиции в сообщении: " + e.getMessage()); }
+        });
+        test("missing_elements_list", () -> {
+            try { CircuitIO.loadCircuit(temp("{\"wires\": []}")); check(false, "нет исключения"); }
+            catch (IllegalArgumentException e) { check(e.getMessage().contains("elements"), "нет имени поля: " + e.getMessage()); }
+        });
 
         System.out.println("Выполнено тестов: " + (passed + failed) + ", успешно: " + passed + ", ошибок: " + failed);
         System.out.println(failed == 0 ? "OK" : "FAILED");

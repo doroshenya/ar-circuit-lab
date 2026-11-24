@@ -1,22 +1,34 @@
-# AR-лаборатория: расчётное ядро (процедурная реализация на Java, аналитический этап)
+# AR-лаборатория: расчётное ядро (процедурная и объектная версии)
 
-Учебная практика, ИКБО-30-24. Лабораторная работа 8 класса «Исследование последовательного
-и параллельного соединения резисторов» (опыты № 8 и № 9 перечня ФОП ООО).
+Требуется JDK 17 или новее. Команды выполняются из каталога, где лежат `proc`, `oo`, `samples`.
 
-## Состав
-- `src/CircuitCore.java` — алгоритмы А1–А3 (проверка сборки, тип соединения, расчёт);
-- `src/CircuitIO.java`, `src/Json.java` — чтение цепи и измерений из JSON (без внешних библиотек);
-- `src/Demo.java` — запуск на примере;
-- `src/Tests.java` — 19 модульных тестов (собственный минимальный запуск, без JUnit);
-- `src/Bench.java` — замеры времени для оценки сложности;
-- `samples/` — входные данные (цепи и измерения ученика, JSON).
+## Процедурная версия (главы 11–12)
 
-## Запуск (нужен JDK 17 или выше)
-```
-javac -encoding UTF-8 -d out src/*.java
-java -cp out Demo samples/series_ok.json
-java -cp out Tests samples
-java -cp out Bench
-```
-Реализация процедурная: данные — простые структуры без поведения, алгоритмы — статические методы.
-Объектно-ориентированная версия — следующий этап; клиент Unity (C#) — после него.
+    javac -encoding UTF-8 -d out_proc proc/*.java
+    java -cp out_proc Tests samples            # 36 тестов
+    java -cp out_proc Demo samples/series_ok.json
+    java -cp out_proc Bench                    # замеры времени (А3 без проверки сборки)
+
+## Объектная версия (глава 13)
+
+    javac -encoding UTF-8 -d out_oo $(find oo/src -name "*.java") oo/ref/CircuitCore.java
+    java -cp out_oo OoTests samples            # те же 36 тестов
+    java -cp out_oo app.Demo samples/series_ok.json
+    java -cp out_oo Compare 30000              # сравнение с процедурной версией на случайных цепях
+    java -cp out_oo BenchOo                    # время обеих версий
+
+`oo/ref/CircuitCore.java` - процедурная версия, нужна только для `Compare` и `BenchOo`
+(она совпадает с `proc/CircuitCore.java`).
+
+## Примеры (samples, 15 файлов)
+
+Верные цепи: series_ok, parallel_ok, big_resistance; разомкнутый ключ: series_key_open,
+parallel_branch_open; смешанное соединение: mixed_unsupported; ошибки сборки и описания:
+error_ammeter_parallel, error_voltmeter_series, error_not_connected, error_element_shorted,
+error_zero_resistance, error_negative_resistance, error_unknown_terminal, error_unknown_type,
+error_duplicate_id.
+
+## experiment
+
+Две правки, добавляющие проверку INSTRUMENT_LIMIT (не более одного амперметра и одного вольтметра)
+в процедурную и объектную версии (раздел 13.8 отчёта). В проект не входят.

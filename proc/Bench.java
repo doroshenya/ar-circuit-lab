@@ -49,7 +49,7 @@ public final class Bench {
                 System.out.printf("%6d | %-9s | %10.3f %10.3f %10.3f%n", n, name,
                         timeMs(x -> CircuitCore.validateCircuit(x), c),
                         timeMs(x -> CircuitCore.classifyConnection(x), c),
-                        timeMs(x -> CircuitCore.calculateCircuit(x), c));
+                        timeMs(x -> CircuitCore.calculateUnchecked(x), c));
             }
         }
     }

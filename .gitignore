@@ -1,2 +1,3 @@
-out/
+out_proc/
+out_oo/
 *.class

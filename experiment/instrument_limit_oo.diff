@@ -1,0 +1,49 @@
+diff -ruN oo/src/validation/CircuitValidator.java exp/oo/src/validation/CircuitValidator.java
+--- oo/src/validation/CircuitValidator.java	2026-11-21 21:37:30.741682155 +0000
++++ exp/oo/src/validation/CircuitValidator.java	2026-11-22 18:27:00.776369214 +0000
+@@ -17,7 +17,7 @@
+     public CircuitValidator() {
+         this(List.of(
+                 List.of(new SourceCountRule()),
+-                List.of(new NoResistorRule(), new DuplicateIdRule(), new InvalidValueRule(), new UnknownTerminalRule(),
++                List.of(new NoResistorRule(), new InstrumentLimitRule(), new DuplicateIdRule(), new InvalidValueRule(), new UnknownTerminalRule(),
+                         new UnconnectedTerminalRule()),
+                 List.of(new ShortCircuitRule(), new ElementShortedRule(), new AmmeterInParallelRule(), new ClosedLoopRule())));
+     }
+diff -ruN oo/src/validation/InstrumentLimitRule.java exp/oo/src/validation/InstrumentLimitRule.java
+--- oo/src/validation/InstrumentLimitRule.java	1970-01-01 00:00:00.000000000 +0000
++++ exp/oo/src/validation/InstrumentLimitRule.java	2026-11-22 18:27:00.776239277 +0000
+@@ -0,0 +1,21 @@
++package validation;
++
++import model.*;
++import topology.NodeBuilder;
++import java.util.ArrayList;
++import java.util.List;
++
++/** В цепи не более одного амперметра и одного вольтметра. */
++public final class InstrumentLimitRule implements AssemblyRule {
++    @Override public List<ValidationError> check(Circuit c, NodeBuilder nodes) {
++        List<ValidationError> errors = new ArrayList<>();
++        check(c.elementsOf(Ammeter.class), "амперметра", errors);
++        check(c.elementsOf(Voltmeter.class), "вольтметра", errors);
++        return errors;
++    }
++
++    private static void check(List<? extends Element> same, String name, List<ValidationError> errors) {
++        if (same.size() > 1)
++            errors.add(new ValidationError(ValidationCode.INSTRUMENT_LIMIT, "В цепи больше одного " + name, same.get(1).id()));
++    }
++}
+diff -ruN oo/src/validation/ValidationCode.java exp/oo/src/validation/ValidationCode.java
+--- oo/src/validation/ValidationCode.java	2026-11-21 21:37:30.741026413 +0000
++++ exp/oo/src/validation/ValidationCode.java	2026-11-22 18:27:00.776297792 +0000
+@@ -2,7 +2,7 @@
+ 
+ /** Коды ошибок сборки. */
+ public enum ValidationCode {
+-    SOURCE_COUNT, NO_RESISTOR, DUPLICATE_ID, INVALID_VALUE, UNKNOWN_TERMINAL, UNCONNECTED_TERMINAL,
++    SOURCE_COUNT, NO_RESISTOR, INSTRUMENT_LIMIT, DUPLICATE_ID, INVALID_VALUE, UNKNOWN_TERMINAL, UNCONNECTED_TERMINAL,
+     SHORT_CIRCUIT, ELEMENT_SHORTED,
+     AMMETER_IN_PARALLEL, VOLTMETER_IN_SERIES, OPEN_CIRCUIT
+ }

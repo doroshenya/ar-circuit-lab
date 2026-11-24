@@ -1,3 +1,5 @@
+package io;
+
 import java.util.*;
 
 /** Минимальный разбор JSON (объекты, массивы, строки, числа, true/false/null) без внешних библиотек. */
@@ -9,10 +11,15 @@ public final class Json {
 
     public static Object parse(String text) {
         Json j = new Json(text);
-        Object v = j.value();
-        j.ws();
-        if (j.p != j.s.length()) throw new IllegalArgumentException("лишние символы в JSON, позиция " + j.p);
-        return v;
+        try {
+            Object v = j.value();
+            j.ws();
+            if (j.p != j.s.length()) throw new IllegalArgumentException("лишние символы в JSON, позиция " + j.p);
+            return v;
+        } catch (IndexOutOfBoundsException | NumberFormatException e) {
+            throw new IllegalArgumentException("некорректный JSON около позиции " + j.p
+                    + " (неожиданный конец текста или неверное значение)");
+        }
     }
 
     private void ws() { while (p < s.length() && Character.isWhitespace(s.charAt(p))) p++; }

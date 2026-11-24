@@ -9,7 +9,8 @@ import java.util.*;
  * Ядро не зависит от AR и графики: оно получает описание собранной цепи
  * (элементы и провода) и возвращает результат проверки и расчёта.
  * Реализация процедурная: данные хранятся в простых структурах без поведения,
- * алгоритмы - статические методы. Объектно-ориентированная версия - следующий этап.
+ * алгоритмы - статические методы. Объектно-ориентированная версия (пакеты model, topology,
+ * validation, calc, io) реализует ту же функциональность и проверяется сравнением с этой.
  *
  * Алгоритмы (номера соответствуют главе 11 отчёта):
  *   А1  validateCircuit     - проверка правильности сборки цепи
@@ -25,12 +26,12 @@ public final class CircuitCore {
     public static final String SOURCE = "source", RESISTOR = "resistor", AMMETER = "ammeter",
             VOLTMETER = "voltmeter", SWITCH = "switch";
 
-    // ----------------------------------------------------------- структуры данных
+    // структуры данных
     public static class Element {
         public String id;
         public String type;
-        public double value;       // В для источника, Ом для резистора
-        public boolean closed;     // для ключа
+        public double value;       // смысл зависит от типа: В для источника, Ом для резистора, у остальных не используется
+        public boolean closed;     // значимо только для ключа
         public Element(String id, String type, double value, boolean closed) {
             this.id = id; this.type = type; this.value = value; this.closed = closed;
         }
@@ -52,16 +53,21 @@ public final class CircuitCore {
         public String connection;
         public double rTotal, iTotal, uSource;
         public boolean keyOpen;
-        public Map<String, double[]> resistors = new LinkedHashMap<>();   // id -> {R, I, U}
+        public Map<String, double[]> resistors = new LinkedHashMap<>();   // id -> {R, I, U}: индексы 0, 1, 2 (в объектной версии - ResistorState)
         public Map<String, Double> readings = new LinkedHashMap<>();
         public List<String> formulas = new ArrayList<>();
     }
 
-    // ----------------------------------------------------------------- служебные
-    /** Число в текст: 3 значащие цифры, десятичная запятая. */
+    // служебные
+    /** Число в текст: 3 значащие цифры (целая часть - полностью), десятичная запятая. */
     public static String fmt(double x) {
         if (x == 0) return "0";
-        BigDecimal b = new BigDecimal(Double.toString(x)).round(new MathContext(3)).stripTrailingZeros();
+        if (Double.isNaN(x)) return "не число";
+        if (Double.isInfinite(x)) return x > 0 ? "∞" : "-∞";
+        BigDecimal exact = new BigDecimal(Double.toString(x));
+        // три значащие цифры, но целая часть выводится полностью (12345 Ом остаётся 12345)
+        int intDigits = exact.precision() - exact.scale();
+        BigDecimal b = exact.round(new MathContext(Math.max(3, intDigits))).stripTrailingZeros();
         return b.toPlainString().replace('.', ',');
     }
 
@@ -89,7 +95,7 @@ public final class CircuitCore {
         return r;
     }
 
-    // -------------------------------------------------- вспомогательный: узлы цепи
+    // вспомогательный: узлы цепи
     static String find(Map<String, String> parent, String t) {
         while (!parent.get(t).equals(t)) {
             parent.put(t, parent.get(parent.get(t)));      // сжатие путей
@@ -98,26 +104,38 @@ public final class CircuitCore {
         return t;
     }
 
-    static void union(Map<String, String> parent, String a, String b) {
+    static void union(Map<String, String> parent, Map<String, Integer> size, String a, String b) {
         String ra = find(parent, a), rb = find(parent, b);
-        if (!ra.equals(rb)) parent.put(ra, rb);
+        if (ra.equals(rb)) return;
+        if (size.get(ra) < size.get(rb)) { String t = ra; ra = rb; rb = t; }
+        parent.put(rb, ra); // меньшее дерево присоединяется к большему
+        size.put(ra, size.get(ra) + size.get(rb));
     }
 
     /**
      * Объединяет клеммы в узлы. Клеммы, соединённые проводом, образуют один узел;
      * у элементов типов из contract обе клеммы также объединяются (сопротивление 0).
-     * Элемент excludeId не объединяется. Сложность O((T+W) a(T)).
+     * Элемент excludeId не объединяется. Сложность O((T+W) a(T)) при сжатии путей
+     * и объединении по размеру. Ключ считается проводом (проверка до подачи напряжения).
      */
     public static Map<String, Integer> buildNodes(Circuit c, Set<String> contract, String excludeId) {
+        return buildNodes(c, contract, excludeId, false);
+    }
+
+    /** То же; при openBreaks = true разомкнутый ключ не объединяется (это разрыв цепи). */
+    static Map<String, Integer> buildNodes(Circuit c, Set<String> contract, String excludeId, boolean openBreaks) {
         Map<String, String> parent = new LinkedHashMap<>();
-        for (String t : terminalsOf(c)) parent.put(t, t);
+        Map<String, Integer> size = new HashMap<>();
+        for (String t : terminalsOf(c)) { parent.put(t, t); size.put(t, 1); }
         for (String[] w : c.wires) {
             if (!parent.containsKey(w[0]) || !parent.containsKey(w[1]))
                 throw new IllegalArgumentException("неизвестная клемма в проводе: " + w[0] + " - " + w[1]);
-            union(parent, w[0], w[1]);
+            union(parent, size, w[0], w[1]);
         }
         for (Element e : c.elements)
-            if (contract.contains(e.type) && !e.id.equals(excludeId)) union(parent, e.id + ".0", e.id + ".1");
+            if (contract.contains(e.type) && !e.id.equals(excludeId)
+                    && !(openBreaks && e.type.equals(SWITCH) && !e.closed))
+                union(parent, size, e.id + ".0", e.id + ".1");
         Map<String, Integer> roots = new HashMap<>();
         Map<String, Integer> nodeOf = new LinkedHashMap<>();
         for (String t : parent.keySet()) {
@@ -162,7 +180,7 @@ public final class CircuitCore {
         return (a == x && b == y) || (a == y && b == x);
     }
 
-    // ===================================================================== А1
+    // А1
     /**
      * А1. Проверка правильности сборки. Возвращает список ошибок; пустой список -
      * цепь собрана верно. Состояние ключа не учитывается (проверка до подачи напряжения).
@@ -177,6 +195,28 @@ public final class CircuitCore {
         if (ofType(c, RESISTOR).isEmpty())
             errors.add(new ValidationError("NO_RESISTOR", "В цепи нет резисторов", null));
 
+        // целостность описания: типы, идентификаторы, значения, клеммы в проводах
+        List<String> knownTypes = Arrays.asList(SOURCE, RESISTOR, AMMETER, VOLTMETER, SWITCH);
+        for (Element e : c.elements)
+            if (!knownTypes.contains(e.type))
+                errors.add(new ValidationError("UNKNOWN_ELEMENT_TYPE",
+                        "Неизвестный тип элемента " + e.id + ": " + e.type, e.id));
+        Set<String> ids = new HashSet<>();
+        for (Element e : c.elements)
+            if (!ids.add(e.id))
+                errors.add(new ValidationError("DUPLICATE_ID", "Повторяющийся идентификатор элемента: " + e.id, e.id));
+        for (Element e : c.elements)
+            if ((e.type.equals(SOURCE) || e.type.equals(RESISTOR)) && !(e.value > 0 && !Double.isInfinite(e.value)))
+                errors.add(new ValidationError("INVALID_VALUE",
+                        "Значение элемента " + e.id + " должно быть положительным числом", e.id));
+        Set<String> existing = new HashSet<>(terminalsOf(c));
+        Set<String> reported = new HashSet<>();
+        for (String[] w : c.wires)
+            for (String t : w)
+                if (!existing.contains(t) && reported.add(t))
+                    errors.add(new ValidationError("UNKNOWN_TERMINAL",
+                            "Провод ведёт к несуществующей клемме: " + t, t.split("\\.")[0]));
+
         Set<String> used = new HashSet<>();
         for (String[] w : c.wires) { used.add(w[0]); used.add(w[1]); }
         for (String t : terminalsOf(c))
@@ -190,6 +230,16 @@ public final class CircuitCore {
         if (zeroR.get(src.id + ".0").equals(zeroR.get(src.id + ".1")))
             errors.add(new ValidationError("SHORT_CIRCUIT",
                     "Короткое замыкание: клеммы источника соединены без резистора", src.id));
+
+        // резистор с закороченными выводами (проводом или ключом); амперметр параллельно резистору
+        // диагностируется отдельно, а при коротком замыкании источника это следствие уже названо
+        if (errors.isEmpty()) {
+            Map<String, Integer> byWiresAndKeys = buildNodes(c, new HashSet<>(Arrays.asList(SWITCH)), null);
+            for (Element r : ofType(c, RESISTOR))
+                if (byWiresAndKeys.get(r.id + ".0").equals(byWiresAndKeys.get(r.id + ".1")))
+                    errors.add(new ValidationError("ELEMENT_SHORTED", "Резистор " + r.id
+                            + " закорочен: его клеммы соединены проводом или ключом", r.id));
+        }
 
         // амперметр не должен быть включён параллельно элементу
         for (Element a : ofType(c, AMMETER)) {
@@ -220,7 +270,7 @@ public final class CircuitCore {
         return errors;
     }
 
-    // ===================================================================== А2
+    // А2
     /**
      * А2. Тип соединения резисторов: "single", "series", "parallel" или "mixed".
      * Амперметры и замкнутые ключи считаются проводами, вольтметры не влияют на цепь.
@@ -261,37 +311,66 @@ public final class CircuitCore {
         return "mixed";
     }
 
-    // ===================================================================== А3
-    static Map<Integer, Double> potentials(Circuit c, Map<String, Integer> nodeOf, String kind, double U, double I) {
+    // А3
+    /**
+     * Потенциалы узлов. cur[i] - ток i-го резистора. Потенциал «−» источника равен 0,
+     * «+» равен U; остальные узлы получают значение от ближайшей клеммы источника по
+     * резисторам: от «+» потенциал убывает на I·R, от «−» растёт. Узел, связанный
+     * резисторами без тока (ветвь за разомкнутым ключом), получает потенциал клеммы.
+     */
+    static Map<Integer, Double> potentials(Circuit c, Map<String, Integer> nodeOf, double U, double[] cur) {
         Element src = findSource(c);
         int P = nodeOf.get(src.id + ".1"), N = nodeOf.get(src.id + ".0");
         Map<Integer, Double> phi = new HashMap<>();
         phi.put(N, 0.0);
         phi.put(P, U);
-        if (kind.equals("series")) {
-            Map<Integer, List<double[]>> adj = new HashMap<>();      // узел -> [(сосед, R)]
-            for (Element r : ofType(c, RESISTOR)) {
-                int u = nodeOf.get(r.id + ".0"), v = nodeOf.get(r.id + ".1");
-                adj.computeIfAbsent(u, k -> new ArrayList<>()).add(new double[]{v, r.value});
-                adj.computeIfAbsent(v, k -> new ArrayList<>()).add(new double[]{u, r.value});
-            }
-            int prev = -1, cur = P, guard = 0;
-            while (cur != N && guard++ <= c.elements.size()) {       // обход цепочки, O(n)
-                double[] nxt = null;
-                for (double[] e : adj.get(cur)) if ((int) e[0] != prev) { nxt = e; break; }
-                int y = (int) nxt[0];
-                phi.put(y, phi.get(cur) - I * nxt[1]);
-                prev = cur; cur = y;
+        Map<Integer, List<double[]>> adj = new HashMap<>(); // узел -> [(сосед, падение I·R)]
+        List<Element> res = ofType(c, RESISTOR);
+        for (int i = 0; i < res.size(); i++) {
+            int u = nodeOf.get(res.get(i).id + ".0"), v = nodeOf.get(res.get(i).id + ".1");
+            double d = cur[i] * res.get(i).value;
+            adj.computeIfAbsent(u, k -> new ArrayList<>()).add(new double[]{v, d});
+            adj.computeIfAbsent(v, k -> new ArrayList<>()).add(new double[]{u, d});
+        }
+        spread(phi, adj, P, N, -1); // от «+»: потенциал убывает
+        spread(phi, adj, N, P, +1); // от «−»: потенциал растёт
+        return phi;
+    }
+
+    /** Поиск в ширину от клеммы from; через противоположную клемму stop не идём. O(n). */
+    static void spread(Map<Integer, Double> phi, Map<Integer, List<double[]>> adj, int from, int stop, int sign) {
+        Set<Integer> seen = new HashSet<>(Collections.singleton(from));
+        Deque<Integer> queue = new ArrayDeque<>(Collections.singleton(from));
+        while (!queue.isEmpty()) {
+            int x = queue.pollFirst();
+            for (double[] e : adj.getOrDefault(x, Collections.emptyList())) {
+                int y = (int) e[0];
+                if (!seen.add(y)) continue;
+                phi.putIfAbsent(y, phi.get(x) + sign * e[1]);
+                if (y != stop) queue.addLast(y);
             }
         }
-        return phi;
     }
 
     /**
      * А3. Расчёт цепи методом эквивалентных преобразований. Возвращает тип соединения,
      * R, I, значения на резисторах, показания приборов и формулы с подстановкой.
+     * Перед расчётом выполняется проверка сборки (А1); при ошибках выбрасывается
+     * IllegalArgumentException с текстом первой ошибки.
      */
     public static CalcResult calculateCircuit(Circuit c) {
+        List<ValidationError> errors = validateCircuit(c);
+        if (!errors.isEmpty())
+            throw new IllegalArgumentException("Цепь собрана неверно: " + errors.get(0).message);
+        return calculateUnchecked(c);
+    }
+
+    /**
+     * Расчёт без проверки сборки. Предусловие: validateCircuit вернул пустой список;
+     * иначе результат не определён. Нужен для замеров времени (Bench) и для вызывающего кода,
+     * который уже выполнил проверку.
+     */
+    public static CalcResult calculateUnchecked(Circuit c) {
         String kind = classifyConnection(c);
         if (kind.equals("mixed")) throw new IllegalArgumentException("Смешанное соединение не поддерживается");
         Element src = findSource(c);
@@ -301,6 +380,18 @@ public final class CircuitCore {
         for (Element e : c.elements) if (e.type.equals(SWITCH) && !e.closed) open = true;
         CalcResult out = new CalcResult();
         List<String> forms = out.formulas;
+        // разомкнутый ключ - разрыв цепи; ток есть только в ветвях, которые он не разрывает
+        Set<String> contract = new HashSet<>(Arrays.asList(AMMETER, SWITCH));
+        Map<String, Integer> full = buildNodes(c, contract, null, true);
+        int P = full.get(src.id + ".1"), N = full.get(src.id + ".0");
+        boolean[] act = new boolean[res.size()];
+        int nAct = 0;
+        for (int i = 0; i < res.size(); i++) {
+            Element r = res.get(i);
+            act[i] = kind.equals("parallel")
+                    ? samePair(full.get(r.id + ".0"), full.get(r.id + ".1"), P, N) : !open;
+            if (act[i]) nAct++;
+        }
         double R;
         if (kind.equals("single") || kind.equals("series")) {
             R = 0;
@@ -316,58 +407,60 @@ public final class CircuitCore {
             }
         } else {
             double inv = 0;
-            for (Element r : res) inv += 1.0 / r.value;
-            R = 1.0 / inv;
             StringBuilder a = new StringBuilder(), b = new StringBuilder();
             for (int i = 0; i < res.size(); i++) {
-                if (i > 0) { a.append(" + "); b.append(" + "); }
+                if (nAct > 0 && !act[i]) continue; // ветвь за разомкнутым ключом не участвует
+                inv += 1.0 / res.get(i).value;
+                if (a.length() > 0) { a.append(" + "); b.append(" + "); }
                 a.append("1/R").append(sub(i + 1));
                 b.append("1/").append(fmt(res.get(i).value));
             }
+            R = 1.0 / inv;
             forms.add("1/R = " + a + " = " + b + " = " + fmt(inv) + " 1/Ом;  R = " + fmt(R) + " Ом");
         }
-        double I = open ? 0.0 : U / R;
-        if (!open) forms.add("I = U / R = " + fmt(U) + " / " + fmt(R) + " = " + fmt(I) + " А");
+        double I = nAct > 0 ? U / R : 0.0;
+        if (nAct > 0) forms.add("I = U / R = " + fmt(U) + " / " + fmt(R) + " = " + fmt(I) + " А");
         double sumU = 0, sumI = 0;
+        double[] cur = new double[res.size()];
         for (int i = 0; i < res.size(); i++) {
             Element r = res.get(i);
             double Ui, Ii;
             if (kind.equals("parallel")) {
-                Ui = open ? 0.0 : U;
-                Ii = open ? 0.0 : U / r.value;
-                if (!open) forms.add("I" + sub(i + 1) + " = U / R" + sub(i + 1) + " = " + fmt(U) + " / "
+                Ui = act[i] ? U : 0.0;
+                Ii = act[i] ? U / r.value : 0.0;
+                if (act[i]) forms.add("I" + sub(i + 1) + " = U / R" + sub(i + 1) + " = " + fmt(U) + " / "
                         + fmt(r.value) + " = " + fmt(Ii) + " А");
             } else {
                 Ui = I * r.value;
                 Ii = I;
-                if (!open && kind.equals("series")) forms.add("U" + sub(i + 1) + " = I · R" + sub(i + 1) + " = "
+                if (nAct > 0 && kind.equals("series")) forms.add("U" + sub(i + 1) + " = I · R" + sub(i + 1) + " = "
                         + fmt(I) + " · " + fmt(r.value) + " = " + fmt(Ui) + " В");
             }
+            cur[i] = Ii;
             out.resistors.put(r.id, new double[]{r.value, Ii, Ui});
             sumU += Ui; sumI += Ii;
         }
-        if (kind.equals("series") && !open && res.size() > 1) {
+        if (kind.equals("series") && nAct > 0 && res.size() > 1) {
             StringBuilder a = new StringBuilder();
             for (int i = 0; i < res.size(); i++) a.append(i > 0 ? " + " : "").append("U").append(sub(i + 1));
             forms.add("U = " + a + " = " + fmt(sumU) + " В");
         }
-        if (kind.equals("parallel") && !open) {
+        if (kind.equals("parallel") && nAct > 0) {
             StringBuilder a = new StringBuilder();
-            for (int i = 0; i < res.size(); i++) a.append(i > 0 ? " + " : "").append("I").append(sub(i + 1));
+            for (int i = 0; i < res.size(); i++)
+                if (act[i]) a.append(a.length() > 0 ? " + " : "").append("I").append(sub(i + 1));
             forms.add("I = " + a + " = " + fmt(sumI) + " А");
         }
 
         // показания приборов
-        Set<String> contract = new HashSet<>(Arrays.asList(AMMETER, SWITCH));
-        Map<String, Integer> full = buildNodes(c, contract, null);
-        Map<Integer, Double> phi = potentials(c, full, kind, U, I);
+        Map<Integer, Double> phi = potentials(c, full, U, cur);
         for (Element v : ofType(c, VOLTMETER)) {
             int a = full.get(v.id + ".0"), b = full.get(v.id + ".1");
             out.readings.put(v.id, Math.abs(phi.getOrDefault(a, 0.0) - phi.getOrDefault(b, 0.0)));
         }
         for (Element a : ofType(c, AMMETER)) {
             // ток через амперметр = баланс токов в узле его клеммы 0 (закон Кирхгофа)
-            Map<String, Integer> part = buildNodes(c, contract, a.id);
+            Map<String, Integer> part = buildNodes(c, contract, a.id, true);
             int x = part.get(a.id + ".0");
             double inj = 0;
             if (part.get(src.id + ".1") == x) inj += I;
