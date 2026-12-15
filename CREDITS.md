@@ -2,15 +2,15 @@
 
 ## 3D-модели (Sketchfab)
 
-Модели скачаны в формате glTF и импортированы пакетом glTFast. Значения в квадратных скобках нужно заполнить.
+Модели скачаны в формате glTF и импортированы пакетом glTFast. 
 
 | Элемент (префаб) | Название модели | Автор | Ссылка | Лицензия |
 | --- | --- | --- | --- | --- |
-| Resistor | [название] | [автор] | [ссылка] | [например, CC Attribution 4.0] |
-| Source | [название] | [автор] | [ссылка] | [лицензия] |
-| Ammeter | [название] | [автор] | [ссылка] | [лицензия] |
-| Voltmeter | [название] | [автор] | [ссылка] | [лицензия] |
-| Switch | [название] | [автор] | [ссылка] | [лицензия] |
+| Резистор | Resistor | rlggut | https://sketchfab.com/3d-models/resistor-a3c2cb289614498b812168130a0c8cd7 | CC Attribution|
+| Источник тока | 9V Battery | The Lost Sock | https://sketchfab.com/3d-models/9v-battery-8da31e535056495b8fb2c1d6b3674ae8 | CC Attribution |
+| Амперметр | Ammeter | VeeRuby Technologies Pvt Ltd| https://sketchfab.com/3d-models/ammeter-682aaaf1d66b4317babc7a0ca26f3ac8 | CC Attribution |
+| Вольтметр | vintage voltmeter | lionclaw0612 | https://sketchfab.com/3d-models/vintage-voltmeter-3ad1c46ff84144d6987d853960700aa2 | CC Attribution |
+| Ключ | Lever Power Switch | Sam Feng | https://sketchfab.com/3d-models/lever-power-switch-374608f75c114b8a9bf41dbc02c51c50#download | CC Attribution |
 
 Модели размещены в `Assets/Models`, префабы с клеммами `Terminal0` и `Terminal1` – в `Assets/Resources/Prefabs`.
 
