@@ -1,0 +1,11 @@
+Model Information:
+* title:	Ammeter
+* source:	https://sketchfab.com/3d-models/ammeter-682aaaf1d66b4317babc7a0ca26f3ac8
+* author:	VeeRuby Technologies Pvt Ltd (https://sketchfab.com/veerubyinc)
+
+Model License:
+* license type:	CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+* requirements:	Author must be credited. Commercial use is allowed.
+
+If you use this 3D model in your project be sure to copy paste this credit wherever you share it:
+This work is based on "Ammeter" (https://sketchfab.com/3d-models/ammeter-682aaaf1d66b4317babc7a0ca26f3ac8) by VeeRuby Technologies Pvt Ltd (https://sketchfab.com/veerubyinc) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)

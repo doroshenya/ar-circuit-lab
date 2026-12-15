@@ -1,3 +1,19 @@
 out_proc/
 out_oo/
 *.class
+# Unity
+[Ll]ibrary/
+[Tt]emp/
+[Oo]bj/
+[Bb]uild/
+[Bb]uilds/
+[Ll]ogs/
+[Uu]ser[Ss]ettings/
+.utmp/
+.vscode/
+*.csproj
+*.slnx
+*.apk
+*.aab
+*.unitypackage
+db/*.db

@@ -1,1 +1,0 @@
-{"elements": [{"id": "E1", "type": "source", "value": 6.0}, {"id": "R1", "type": "resistor", "value": -10.0}, {"id": "R2", "type": "resistor", "value": 20.0}], "wires": [["E1.1", "R1.0"], ["R1.1", "R2.0"], ["R2.1", "E1.0"]]}

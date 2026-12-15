@@ -1,0 +1,25 @@
+SQLite 3.45.3
+Д1 | Создание схемы и справочников | Успешно | таблиц 10, индексов 5, триггеров 1, представлений 1 (всего объектов 17); записей (5, 12, 2, 12, 1)
+Д2 | Повторное применение схемы | Успешно | 17 объектов; записей (5, 12, 2, 12, 1) – без изменений
+Д3 | Запись ученика и попытки | Успешно | status = in_progress; assembly_errors = 0
+Д4 | Сохранение схемы | Успешно | 4 элемента, 4 провода
+Д5 | Триггер подсчёта ошибок | Успешно | assembly_errors = 2
+Д6 | Представление v_error_stats | Успешно | AMMETER_IN_PARALLEL – 1; SHORT_CIRCUIT – 1
+Д7 | Провод к несуществующему элементу | Успешно | FOREIGN KEY constraint failed
+Д8 | Провод к элементу другой попытки | Успешно | FOREIGN KEY constraint failed
+Д9 | Повтор обозначения элемента | Успешно | UNIQUE constraint failed: circuit_element.attempt_id, circuit_element.element_id
+Д10 | Отрицательное значение элемента | Успешно | CHECK constraint failed: value >= 0
+Д11 | Неверный номер клеммы | Успешно | CHECK constraint failed: from_terminal IN (0,1)
+Д12 | Провод на ту же клемму | Успешно | CHECK constraint failed: NOT (from_element_id = to_element_id AND from_terminal = to_terminal)
+Д13 | Неизвестный код ошибки | Успешно | FOREIGN KEY constraint failed
+Д14 | Завершённая попытка без времени окончания | Успешно | CHECK constraint failed: status = 'in_progress' OR finished_at IS NOT NULL
+Д15 | Нулевое напряжение задания | Успешно | CHECK constraint failed: source_voltage > 0
+Д16 | Попытка несуществующего ученика | Успешно | FOREIGN KEY constraint failed
+Д17 | Удаление задания, у которого есть попытки | Успешно | FOREIGN KEY constraint failed
+Д18 | Завершение попытки | Успешно | completed; 2026-12-10T10:09:00; 2
+Д19 | История попыток | Успешно | 3 строки, порядок по убыванию времени начала: №3, №2, №1
+Д20 | Каскадное удаление попытки | Успешно | 0 элементов, 0 проводов, 0 ошибок
+Д21 | Целостность базы (PRAGMA foreign_key_check) | Успешно | пустой результат
+Д22 | Использование индексов | Успешно | SEARCH attempt USING INDEX idx_attempt_student (student_id=?); SEARCH assembly_error USING INDEX idx_error_code (error_code=?)
+
+ИТОГО: 22 из 22 проверок успешно

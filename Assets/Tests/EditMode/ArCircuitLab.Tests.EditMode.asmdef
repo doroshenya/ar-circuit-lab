@@ -1,0 +1,10 @@
+{
+  "name": "ArCircuitLab.Tests.EditMode",
+  "rootNamespace": "ArCircuitLab.Tests",
+  "references": [ "ArCircuitLab.Core", "UnityEngine.TestRunner", "UnityEditor.TestRunner" ],
+  "includePlatforms": [ "Editor" ],
+  "overrideReferences": true,
+  "precompiledReferences": [ "nunit.framework.dll" ],
+  "defineConstraints": [ "UNITY_INCLUDE_TESTS" ],
+  "autoReferenced": false
+}
