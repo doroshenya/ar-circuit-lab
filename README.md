@@ -11,7 +11,7 @@
 
 Если устройство не поддерживает AR, доступен режим «Без AR · виртуальный стол»: те же действия выполняются на экране без камеры.
 
-Версия, соответствующая пояснительной записке (глава 5): тег **`v1.0-etap5`**.
+Версия, соответствующая пояснительной записке (глава 5): тег **`v1.1-etap5`**.
 
 ## Требования
 
@@ -23,7 +23,9 @@
 | Проверено на | Redmi Note 11S, Android 13 (TP1A.220624.014); Google Play Services for AR 1.58.263130293 |
 | Для проверки базы данных (необязательно) | Python 3 (модуль `sqlite3` из стандартной библиотеки), DB Browser for SQLite, `adb` |
 
-Специальное оборудование (VR-гарнитура и т. п.) не нужно. Сборка для iOS не выполнялась.
+Специальное оборудование (VR-гарнитура и т. п.) не нужно.
+
+**Платформы.** Подтверждён запуск на Android (Redmi Note 11S, Android 13). Сборка для iOS и работа AR на iOS (ARKit) пока не проверены: в коде нет платформенных вызовов, но на устройстве Apple проект не собирался и не запускался.
 
 ## Быстрый старт (без телефона)
 
@@ -32,11 +34,44 @@
    ```bash
    git clone https://github.com/doroshenya/ar-circuit-lab.git
    cd ar-circuit-lab
-   git checkout v1.0-etap5
+   git checkout v1.1-etap5
    ```
 3. В Unity Hub выберите «Add project from disk» и откройте папку проекта. Первое открытие занимает несколько минут: устанавливаются пакеты.
 4. Откройте сцену `Assets/Scenes/Main.unity` и нажмите Play.
 5. В главном меню введите имя ученика, выберите задание стрелками и нажмите **«Без AR · виртуальный стол»**.
+
+## Команды Unity и Android
+
+Путь к редактору зависит от системы; ниже версия `6000.3.8f1`, установленная через Unity Hub. Команды выполняются из корня репозитория.
+
+```bash
+# Windows (PowerShell)
+$UNITY = "C:\Program Files\Unity\Hub\Editor\6000.3.8f1\Editor\Unity.exe"
+# macOS
+UNITY=/Applications/Unity/Hub/Editor/6000.3.8f1/Unity.app/Contents/MacOS/Unity
+# Linux
+UNITY=~/Unity/Hub/Editor/6000.3.8f1/Editor/Unity
+
+# открыть проект в редакторе
+"$UNITY" -projectPath .
+
+# 28 модульных тестов без окна редактора (параметр -quit здесь не нужен);
+# результат записывается в TestResults.xml, код возврата 0 означает, что все тесты пройдены
+"$UNITY" -batchmode -nographics -projectPath . -runTests -testPlatform EditMode -testResults TestResults.xml -logFile -
+
+# переключить платформу сборки на Android (сама сборка выполняется из окна File → Build Profiles → Android → Build And Run)
+"$UNITY" -batchmode -nographics -projectPath . -buildTarget Android -quit -logFile -
+```
+
+В PowerShell перед путём ставится оператор вызова: `& $UNITY -projectPath .`
+
+Установка собранного приложения и журнал на телефоне (отладка по USB включена):
+
+```bash
+adb devices                      # телефон должен быть в списке
+adb install -r путь/к/файлу.apk  # установка или обновление собранного APK
+adb logcat -s Unity              # сообщения приложения (ошибки записи в базу и т. п.)
+```
 
 ## Основной сценарий работы
 
@@ -67,7 +102,7 @@ python3 db/dbtest.py
 
 ### Ручные сценарии на устройстве
 
-Сценарии Р1–Р12 (последовательность действий и критерии успеха) приведены в пояснительной записке, раздел 5.3.4. Сценарии Р2–Р11 можно выполнить и в редакторе Unity в режиме «Без AR».
+Сценарии Р1–Р15 (последовательность действий и критерии успеха) приведены в пояснительной записке, раздел 5.3.4. Сценарии Р2–Р11 и Р13–Р15 можно выполнить и в редакторе Unity в режиме «Без AR».
 
 ## Сборка и запуск на Android
 
@@ -113,15 +148,49 @@ adb shell run-as <идентификатор пакета> cat files/arcircuitla
 
 Каталоги `Library`, `Temp`, `Obj`, `Logs`, `Builds`, `UserSettings`, файлы `.csproj`, `.sln`, `.apk` в репозиторий не входят (см. `.gitignore`); файлы `.meta` сохраняются.
 
-## Эталонная Java-версия расчётного ядра
+## Эталонные версии расчётного ядра на Java
 
-Алгоритмы А1–А3 сначала были реализованы и проверены на Java (процедурная и объектно-ориентированная версии, 36 тестов); эта версия служила эталоном для ожидаемых значений C#-тестов. Эталонная версия не входит в сборку приложения и находится на отдельной версии репозитория (тег `analytic-stage`).
+Алгоритмы А1–А3 сначала были реализованы и проверены на Java (процедурная и объектно-ориентированная версии, 36 тестов); эти версии служили эталоном для ожидаемых значений C#-тестов. Они не входят в сборку приложения и в дереве тега `v1.1-etap5` их нет. Сравниваемые версии находятся в истории репозитория:
+
+| Что | Где открыть |
+| --- | --- |
+| Процедурная версия (`proc/`, 36 тестов) | https://github.com/doroshenya/ar-circuit-lab/tree/073af6d84633920ab0a9ed5ebb657ea9ef6f527b/proc |
+| Объектно-ориентированная версия (`oo/`, те же 36 тестов) | https://github.com/doroshenya/ar-circuit-lab/tree/073af6d84633920ab0a9ed5ebb657ea9ef6f527b/oo |
+| Примеры цепей (`samples/`, 15 файлов) | https://github.com/doroshenya/ar-circuit-lab/tree/073af6d84633920ab0a9ed5ebb657ea9ef6f527b/samples |
+| Правки INSTRUMENT_LIMIT для обеих версий (`experiment/`, раздел 3.8 отчёта) | https://github.com/doroshenya/ar-circuit-lab/tree/073af6d84633920ab0a9ed5ebb657ea9ef6f527b/experiment |
+| Первая версия ядра, процедурная, 6 примеров (тег `analytic-stage`) | https://github.com/doroshenya/ar-circuit-lab/tree/analytic-stage |
+
+Запуск (нужен JDK 17 или новее):
+
+```bash
+git checkout 073af6d84633920ab0a9ed5ebb657ea9ef6f527b
+
+# процедурная версия
+javac -encoding UTF-8 -d out_proc proc/*.java
+java -cp out_proc Tests samples            # 36 тестов
+java -cp out_proc Demo samples/series_ok.json
+
+# объектная версия
+javac -encoding UTF-8 -d out_oo $(find oo/src -name "*.java") oo/ref/CircuitCore.java
+java -cp out_oo OoTests samples            # те же 36 тестов
+java -cp out_oo Compare 30000              # сравнение версий на 30 000 случайных цепей
+
+# вернуться к версии приложения
+git checkout v1.1-etap5
+```
+
+Числа таблицы 35 отчёта (изменённые файлы и добавленные строки) проверяются по файлам `experiment/instrument_limit_procedural.diff` и `experiment/instrument_limit_oo.diff`:
+
+```bash
+git show 073af6d84633920ab0a9ed5ebb657ea9ef6f527b:experiment/instrument_limit_procedural.diff > p.diff && git apply --stat p.diff
+git show 073af6d84633920ab0a9ed5ebb657ea9ef6f527b:experiment/instrument_limit_oo.diff > o.diff && git apply --stat o.diff
+```
 
 ## Ограничения
 
 - Только последовательное и параллельное соединения; смешанное распознаётся, расчёт не выполняется.
 - Не более одного источника, ключа, амперметра, вольтметра и четырёх резисторов.
-- Проверялась только платформа Android; сборка для iOS не выполнялась.
+- Подтверждён запуск на Android; сборка и AR на iOS не проверены.
 - Положение элементов не привязано к якорям AR: при потере отслеживания камеры схему нужно собрать заново.
 - Данные хранятся локально на устройстве, общей серверной базы нет.
 - Эффективность обучения с помощью приложения не исследовалась.

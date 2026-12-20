@@ -34,7 +34,7 @@ namespace ArCircuitLab.App
         private readonly CircuitAnalyzer analyzer = new CircuitAnalyzer();
         private List<TaskRow> tasks;
         private int taskIndex, studentId, attemptId;
-        private bool arSupported, inLab, attemptDone;
+        private bool arSupported, inLab, attemptDone, changedAfterDone;
         private GameObject circuitRoot, virtualTable;
 
         private TaskRow CurrentTask { get { return tasks[taskIndex]; } }
@@ -111,7 +111,7 @@ namespace ArCircuitLab.App
 
         private void BeginAttempt(int taskId, bool ar)
         {
-            attemptId = db.StartAttempt(studentId, taskId); attemptDone = false;
+            attemptId = db.StartAttempt(studentId, taskId); attemptDone = false; changedAfterDone = false;
             session.Clear(); input.ResetState();
             arRig.SetActive(ar); virtualRig.SetActive(!ar); virtualTable.SetActive(!ar);
             Camera cam = ar ? arCamera : virtualCamera;
@@ -134,7 +134,7 @@ namespace ArCircuitLab.App
         private void OnApplicationQuit() { if (inLab && !attemptDone) db.FinishAttempt(attemptId, "abandoned"); if (db != null) db.Dispose(); }
 
         // ---------- действия ----------
-        private void OnCircuitChanged() { session.ClearMarks(); }
+        private void OnCircuitChanged() { session.ClearMarks(); if (attemptDone) changedAfterDone = true; }
 
         private static readonly double[] ResistorValues = { 10, 20, 30, 40, 50, 100 };
 
@@ -155,26 +155,38 @@ namespace ArCircuitLab.App
                     ui.SetStatus("У этого элемента нет изменяемого значения"); return;
             }
             session.ClearMarks();
+            if (attemptDone) changedAfterDone = true;
             ui.SetStatus(e.Caption());
         }
 
         private void ResetCircuit()
         {
             session.Clear(); input.ResetState(); ui.SetActiveTool(null);
+            if (attemptDone) changedAfterDone = true;
             ui.HideResult(); ui.SetStatus("Цепь сброшена. Соберите её заново.");
         }
 
-        private void TrySaveSnapshot()
+        /// <summary>Выполненная попытка не перезаписывается: если после неё схему изменили или сбросили, следующая запись идёт в новую попытку.</summary>
+        private bool AttemptIsStale { get { return attemptDone && changedAfterDone; } }
+
+        private void EnsureOpenAttempt()
         {
-            try { db.SaveCircuit(attemptId, session.ToSnapshot()); }
-            catch (Exception ex) { Debug.LogError("Ошибка сохранения схемы: " + ex.Message); ui.SetStatus("Не удалось сохранить схему: " + ex.Message); }
+            if (!AttemptIsStale) return;
+            attemptId = db.StartAttempt(studentId, CurrentTask.Id);
+            attemptDone = false; changedAfterDone = false;
+        }
+
+        /// <summary>Сохраняет схему; при отказе записи показывает сообщение и возвращает false.</summary>
+        private bool TrySaveSnapshot()
+        {
+            try { EnsureOpenAttempt(); db.SaveCircuit(attemptId, session.ToSnapshot()); return true; }
+            catch (Exception ex) { Debug.LogError("Ошибка сохранения схемы: " + ex.Message); ui.SetStatus("Не удалось сохранить схему: " + ex.Message); return false; }
         }
 
         private void SaveScheme()
         {
             if (session.Elements.Count == 0) { ui.SetStatus("Схема пуста — сохранять нечего"); return; }
-            TrySaveSnapshot();
-            ui.SetStatus("Схема сохранена (попытка №" + attemptId + ")");
+            if (TrySaveSnapshot()) ui.SetStatus("Схема сохранена (попытка №" + attemptId + ")");
         }
 
         /// <summary>Кнопка «Собрать»: проверка (А1), при успехе — тип соединения (А2), расчёт и формулы (А3), показания приборов.</summary>
@@ -183,7 +195,7 @@ namespace ArCircuitLab.App
             session.ClearMarks();
             if (session.Elements.Count == 0) { ui.SetStatus("Цепь пуста"); return; }
             Circuit c = session.BuildCircuit();
-            TrySaveSnapshot();
+            TrySaveSnapshot();   // при необходимости открывает новую попытку; отказ записи показывается в строке состояния
 
             List<ValidationError> errors = analyzer.Validate(c);
             if (errors.Count > 0)
@@ -193,11 +205,12 @@ namespace ArCircuitLab.App
                 {
                     sb.AppendLine("• " + er.Message);
                     if (er.ElementId != null) { ElementView v = session.Find(er.ElementId); if (v != null) v.SetError(true); }
+                    if (AttemptIsStale) continue;   // новая попытка не создана: ошибки не пишем в чужую выполненную попытку
                     try { db.AddError(attemptId, er.Code.ToString(), er.ElementId); }
                     catch (Exception ex) { Debug.LogError("Ошибка записи в журнал: " + ex.Message); }
                 }
                 ui.ShowResult(sb.ToString());
-                ui.SetStatus("Найдено ошибок сборки: " + errors.Count);
+                ui.SetStatus("Найдено ошибок сборки: " + errors.Count + " (попытка №" + attemptId + ")");
                 return;
             }
 
@@ -217,7 +230,8 @@ namespace ArCircuitLab.App
 
             string kindRu = kind == ConnectionKind.Series ? "последовательное" : kind == ConnectionKind.Parallel ? "параллельное" : "один резистор";
             StringBuilder o = new StringBuilder();
-            o.AppendLine("Цепь собрана верно. Напряжение подано" + (r.KeyOpen ? " (ключ разомкнут, тока нет)." : "."));
+            o.AppendLine("Цепь собрана верно. Напряжение подано.");
+            if (r.KeyNote != null) o.AppendLine(r.KeyNote);
             o.AppendLine("Тип соединения: " + kindRu);
             o.AppendLine("R = " + Fmt.Num(r.RTotal) + " Ом;  I = " + Fmt.Num(r.ITotal) + " А;  U = " + Fmt.Num(r.USource) + " В");
             foreach (ResistorState s in r.Resistors)
@@ -236,7 +250,7 @@ namespace ArCircuitLab.App
             }
             else if (!matches) o.AppendLine("\nТип соединения не совпадает с заданием: " + CurrentTask.Title);
             ui.ShowResult(o.ToString());
-            ui.SetStatus("Расчёт выполнен");
+            ui.SetStatus("Расчёт выполнен (попытка №" + attemptId + ")");
         }
 
         // ---------- история ----------

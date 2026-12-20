@@ -25,6 +25,8 @@ namespace ArCircuitLab.Core
         public ConnectionKind Connection;
         public double RTotal, ITotal, USource;
         public bool KeyOpen;
+        /// <summary>Пояснение к разомкнутому ключу (null, если ключ замкнут или ключа нет).</summary>
+        public string KeyNote;
         public readonly List<ResistorState> Resistors = new List<ResistorState>();
         public readonly Dictionary<string, double> Readings = new Dictionary<string, double>();
         public readonly List<string> Formulas = new List<string>();
@@ -48,6 +50,14 @@ namespace ArCircuitLab.Core
             decimal r = Math.Round(d, decimals, MidpointRounding.AwayFromZero);
             string s = r.ToString("0.############################", CultureInfo.InvariantCulture);
             return s.Replace('.', ',');
+        }
+        /// <summary>Нижний индекс из числа в обозначении элемента («R3» даёт «₃»). Формулы получают те же индексы, что стоят на схеме, даже если элемент удалён и номера идут с пропуском.</summary>
+        public static string SbId(string id)
+        {
+            StringBuilder digits = new StringBuilder();
+            foreach (char c in id ?? "") if (c >= '0' && c <= '9') digits.Append(c);
+            int n;
+            return int.TryParse(digits.ToString(), NumberStyles.None, CultureInfo.InvariantCulture, out n) ? Sb(n) : "";
         }
         public static string Sb(int i)
         {
@@ -93,7 +103,7 @@ namespace ArCircuitLab.Core
                 for (int i = 0; i < n; i++)
                 {
                     if (i > 0) { a.Append(" + "); b.Append(" + "); }
-                    a.Append("R").Append(Fmt.Sb(i + 1));
+                    a.Append("R").Append(Fmt.SbId(cx.Res[i].Id));
                     b.Append(Fmt.Num(cx.Res[i].Ohms));
                 }
                 s.Formulas.Add("R = " + a + " = " + b + " = " + Fmt.Num(R) + " Ом");
@@ -107,7 +117,7 @@ namespace ArCircuitLab.Core
             {
                 Resistor r = cx.Res[i];
                 double Ui = I * r.Ohms;
-                if (flow) s.Formulas.Add("U" + Fmt.Sb(i + 1) + " = I · R" + Fmt.Sb(i + 1) + " = " + Fmt.Num(I) + " · "
+                if (flow) s.Formulas.Add("U" + Fmt.SbId(r.Id) + " = I · R" + Fmt.SbId(r.Id) + " = " + Fmt.Num(I) + " · "
                     + Fmt.Num(r.Ohms) + " = " + Fmt.Num(Ui) + " В");
                 s.States.Add(new ResistorState(r.Id, r.Ohms, I, Ui));
                 s.Currents[i] = I; sumU += Ui;
@@ -115,7 +125,7 @@ namespace ArCircuitLab.Core
             if (flow && n > 1)
             {
                 StringBuilder a = new StringBuilder();
-                for (int i = 0; i < n; i++) a.Append(i > 0 ? " + " : "").Append("U").Append(Fmt.Sb(i + 1));
+                for (int i = 0; i < n; i++) a.Append(i > 0 ? " + " : "").Append("U").Append(Fmt.SbId(cx.Res[i].Id));
                 s.Formulas.Add("U = " + a + " = " + Fmt.Num(sumU) + " В");
             }
             s.R = R; s.I = I;
@@ -136,7 +146,7 @@ namespace ArCircuitLab.Core
                 if (cx.ActiveCount > 0 && !cx.Active[i]) continue;   // ветвь за разомкнутым ключом не участвует
                 inv += 1.0 / cx.Res[i].Ohms;
                 if (a.Length > 0) { a.Append(" + "); b.Append(" + "); }
-                a.Append("1/R").Append(Fmt.Sb(i + 1));
+                a.Append("1/R").Append(Fmt.SbId(cx.Res[i].Id));
                 b.Append("1/").Append(Fmt.Num(cx.Res[i].Ohms));
             }
             double R = 1.0 / inv;
@@ -151,7 +161,7 @@ namespace ArCircuitLab.Core
                 Resistor r = cx.Res[i];
                 double Ui = cx.Active[i] ? cx.U : 0.0;
                 double Ii = cx.Active[i] ? cx.U / r.Ohms : 0.0;
-                if (cx.Active[i]) s.Formulas.Add("I" + Fmt.Sb(i + 1) + " = U / R" + Fmt.Sb(i + 1) + " = " + Fmt.Num(cx.U) + " / "
+                if (cx.Active[i]) s.Formulas.Add("I" + Fmt.SbId(r.Id) + " = U / R" + Fmt.SbId(r.Id) + " = " + Fmt.Num(cx.U) + " / "
                     + Fmt.Num(r.Ohms) + " = " + Fmt.Num(Ii) + " А");
                 s.States.Add(new ResistorState(r.Id, r.Ohms, Ii, Ui));
                 s.Currents[i] = Ii; sumI += Ii;
@@ -160,7 +170,7 @@ namespace ArCircuitLab.Core
             {
                 StringBuilder f = new StringBuilder();
                 for (int i = 0; i < n; i++)
-                    if (cx.Active[i]) f.Append(f.Length > 0 ? " + " : "").Append("I").Append(Fmt.Sb(i + 1));
+                    if (cx.Active[i]) f.Append(f.Length > 0 ? " + " : "").Append("I").Append(Fmt.SbId(cx.Res[i].Id));
                 s.Formulas.Add("I = " + f + " = " + Fmt.Num(sumI) + " А");
             }
             s.R = R; s.I = I;
@@ -334,6 +344,18 @@ namespace ArCircuitLab.Core
             return Solve(c);
         }
 
+        /// <summary>Пояснение при разомкнутом ключе по результату расчёта: тока нет во всей цепи или только в отключённых ветвях.</summary>
+        private static string KeyNote(CalcContext cx, CalcResult res)
+        {
+            if (!res.KeyOpen) return null;
+            if (res.ITotal == 0) return "Ключ разомкнут: ток в цепи не идёт.";
+            List<string> off = new List<string>();
+            for (int i = 0; i < cx.Res.Count; i++) if (!cx.Active[i]) off.Add(cx.Res[i].Id);
+            string where = off.Count == 1 ? "в резисторе " : "в резисторах ";
+            return "Ключ разомкнут: тока нет " + where + string.Join(", ", off.ToArray())
+                + ", остальные ветви работают, общий ток I = " + Fmt.Num(res.ITotal) + " А.";
+        }
+
         public CalcResult Solve(Circuit c)
         {
             ConnectionKind kind = Classify(c);
@@ -354,6 +376,7 @@ namespace ArCircuitLab.Core
             Dictionary<int, double> phi = PotentialSolver.Solve(cx, sol.Currents);
             CalcResult res = new CalcResult();
             res.Connection = kind; res.RTotal = sol.R; res.ITotal = sol.I; res.USource = cx.U; res.KeyOpen = cx.KeyOpen;
+            res.KeyNote = KeyNote(cx, res);
             res.Resistors.AddRange(sol.States); res.Formulas.AddRange(sol.Formulas);
             foreach (IInstrumentReader rd in readers) rd.Read(cx, sol, phi, res.Readings);
             return res;
